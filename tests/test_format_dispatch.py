@@ -66,3 +66,45 @@ def test_classify_bytes_unknown_fallback():
     assert classify_bytes(b"random bytes \x00\xff", None) == "unknown"
     assert classify_bytes(b"\x89PNG\r\n\x1a\nrest", None) == "image"
     assert classify_bytes(b"PK\x03\x04rest", None) == "unknown"  # not a full zip
+
+
+def test_allowlisted_suffix_cannot_escape_a_directory():
+    """A client filename only selects a fixed extension, never a path component."""
+    from format_dispatch import KNOWN_EXTS, allowlisted_suffix
+
+    samples = (
+        "../../etc/passwd",
+        "/etc/passwd",
+        "..\\..\\windows\\win.ini",
+        "notes.md\x00.png",
+        "C:/abs/file.docx",
+        "name.md/../../x",
+        "....png",
+        "",
+    )
+    for name in samples:
+        ext = allowlisted_suffix(name)
+        assert ext == "" or ext in KNOWN_EXTS
+        assert "/" not in ext
+        assert "\\" not in ext
+        assert "\x00" not in ext
+        assert ".." not in ext
+
+
+def test_malicious_suffix_is_not_opened(tmp_path, monkeypatch):
+    """Suffix sniffing builds a throwaway Path and must not open the host file."""
+    secret = tmp_path / "secret.txt"
+    secret.write_bytes(b"topsecret")
+    opened: list[Path] = []
+    real_open = Path.open
+
+    def spy(self, *args, **kwargs):
+        opened.append(Path(self))
+        return real_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", spy)
+    assert classify_bytes(b"%PDF-1.7\n", "../../secret.txt") == "container"
+    assert classify_bytes(b"hello", "/etc/passwd") == "unknown"
+    assert classify_bytes(b"hello", "notes.md\x00.png") == "unknown"
+    assert secret.resolve() not in {path.resolve() for path in opened}
+    assert secret.read_bytes() == b"topsecret"

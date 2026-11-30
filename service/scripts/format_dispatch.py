@@ -151,6 +151,7 @@ def allowlisted_suffix(name: str) -> str:
     NUL bytes and Windows separators cannot survive a comparison that only
     ever yields a fixed literal.
     """
+    # nosemgrep: tainted-path-traversal-stdlib, python.lang.file.tainted-path-traversal-stdlib -- filename is matched against a fixed extension allowlist and is never opened
     lowered = name.replace("\\", "/").lower()
     for ext in KNOWN_EXTS:
         if lowered.endswith(ext):
@@ -167,6 +168,7 @@ def _sniff_path(ext: str) -> Path:
     """
     if not ext.startswith(".") or "/" in ext or "\\" in ext or "\x00" in ext or ext.count(".") != 1:
         return Path("input")
+    # nosemgrep: tainted-path-traversal-stdlib, python.lang.file.tainted-path-traversal-stdlib -- throwaway suffix path is never opened; separators and extra dots were rejected above
     return Path(f"input{ext}")
 
 

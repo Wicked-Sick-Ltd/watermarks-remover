@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import os
 import sys
 import zipfile
 from pathlib import Path
@@ -235,3 +236,68 @@ def test_clean_epub_prunes_opf_manifest_for_dropped_part():
         opf = zf.read("OEBPS/content.opf").decode("utf-8")
         assert "custommeta.xml" not in opf
         assert 'id="c1"' in opf
+
+
+def test_traversal_part_names_are_not_opened_on_the_host(tmp_path, monkeypatch):
+    """CipherReference URIs and member names are zip lookup keys, not host paths.
+
+    ``_epub_part_key`` normalizes ``..`` and absolute forms so encryption
+    matching stays loose. That string must never be handed to open, including
+    when it still contains ``..`` after normpath.
+    """
+    outside = tmp_path / "outside.txt"
+    outside.write_text("kept")
+    opened: list[str] = []
+    real_open = open
+
+    def guard(file, *args, **kwargs):
+        # Path.open and Path.read_* call io.open, which is not builtins.open
+        # after either name is patched, so both have to be wrapped.
+        if isinstance(file, (str, bytes, os.PathLike)):
+            opened.append(os.fsdecode(os.fspath(file)))
+        return real_open(file, *args, **kwargs)
+
+    monkeypatch.setattr("builtins.open", guard)
+    monkeypatch.setattr("io.open", guard)
+
+    from container_meta import _epub_cipher_targets, _epub_part_key
+
+    key = _epub_part_key("../../outside.txt")
+    assert key == "../../outside.txt"
+    assert not key.startswith("/")
+    assert _epub_part_key("/etc/passwd") == "etc/passwd"
+    assert "../../outside.txt" in _epub_cipher_targets("../../outside.txt")
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("mimetype", "application/epub+zip", compress_type=zipfile.ZIP_STORED)
+        zf.writestr(
+            "META-INF/container.xml",
+            '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+            '<rootfiles><rootfile full-path="OEBPS/content.opf" '
+            'media-type="application/oebps-package+xml"/></rootfiles></container>',
+        )
+        zf.writestr(
+            "META-INF/encryption.xml",
+            '<?xml version="1.0"?>'
+            '<encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container" '
+            'xmlns:enc="http://www.w3.org/2001/04/xmlenc#">'
+            "<enc:EncryptedData><enc:CipherData>"
+            '<enc:CipherReference URI="../../outside.txt"/>'
+            "</enc:CipherData></enc:EncryptedData></encryption>",
+        )
+        zf.writestr(
+            "OEBPS/content.opf",
+            '<package xmlns="http://www.idpf.org/2007/opf" version="3.0">'
+            "<manifest></manifest><spine></spine></package>",
+        )
+        zf.writestr("../outside.txt", b"from-the-archive")
+    data = buf.getvalue()
+
+    before = {path.name for path in tmp_path.iterdir()}
+    inspect_epub(data)
+    clean_epub(data)
+    assert opened == []
+    monkeypatch.undo()
+    assert outside.read_text() == "kept"
+    assert {path.name for path in tmp_path.iterdir()} == before

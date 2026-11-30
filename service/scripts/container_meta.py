@@ -3168,6 +3168,10 @@ def _epub_part_key(name: str) -> str:
     stricter one would let ciphertext a reader still decrypts pass as an
     unlisted part with nothing in it.
     """
+    # Archive member names and CipherReference URIs are compared to other
+    # in-archive keys. The result is never passed to open, so a `..` or
+    # absolute form cannot leave the zip.
+    # nosemgrep: tainted-path-traversal-stdlib, python.lang.file.tainted-path-traversal-stdlib -- in-archive lookup key, never opened
     return posixpath.normpath(name.replace("\\", "/")).lstrip("/").casefold()
 
 

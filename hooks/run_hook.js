@@ -38,7 +38,14 @@ let active = null;
 
 function run(cmd, extraArgs, index) {
   const args = [...extraArgs, script, ...process.argv.slice(2)];
-  const child = spawn(cmd, args, { stdio: 'inherit', windowsHide: true });
+  // cmd is one of the fixed interpreter names in `candidates`. Extra argv is
+  // forwarded as discrete arguments to hook_written_file.py (argparse), not
+  // concatenated into a shell command.
+  const child = spawn(cmd, args, { // nosemgrep: detect-child-process, javascript.lang.security.detect-child-process.detect-child-process -- fixed interpreter, argv form, shell disabled
+    stdio: 'inherit',
+    windowsHide: true,
+    shell: false,
+  });
   active = child;
 
   child.on('error', (err) => {

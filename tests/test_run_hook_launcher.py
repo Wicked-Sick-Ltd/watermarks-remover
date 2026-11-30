@@ -15,7 +15,16 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 LAUNCHER = ROOT / "hooks" / "run_hook.js"
 
-pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+pytestmark = [
+    pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed"),
+    # The stub is an extensionless POSIX shebang. Windows runs `py` / `python`
+    # before `python3`, so the stub never intercepts the spawn and the real
+    # hook treats the metacharacter argument as an argparse error.
+    pytest.mark.skipif(
+        os.name == "nt",
+        reason="POSIX interpreter stub; Windows resolves py/python first",
+    ),
+]
 
 
 def test_run_hook_forwards_argv_without_a_shell(tmp_path):

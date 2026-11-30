@@ -106,5 +106,8 @@ def test_malicious_suffix_is_not_opened(tmp_path, monkeypatch):
     assert classify_bytes(b"%PDF-1.7\n", "../../secret.txt") == "container"
     assert classify_bytes(b"hello", "/etc/passwd") == "unknown"
     assert classify_bytes(b"hello", "notes.md\x00.png") == "unknown"
-    assert secret.resolve() not in {path.resolve() for path in opened}
+    # Sniffing must not open any path, not only the canary. The canary read
+    # below is the one intentional open, after this assertion.
+    assert opened == []
+    monkeypatch.undo()
     assert secret.read_bytes() == b"topsecret"

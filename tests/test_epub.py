@@ -251,12 +251,14 @@ def test_traversal_part_names_are_not_opened_on_the_host(tmp_path, monkeypatch):
     real_open = open
 
     def guard(file, *args, **kwargs):
-        text = os.fspath(file) if isinstance(file, (str, bytes, os.PathLike)) else ""
-        if isinstance(text, str) and "outside.txt" in text:
-            opened.append(text)
+        # Path.open and Path.read_* call io.open, which is not builtins.open
+        # after either name is patched, so both have to be wrapped.
+        if isinstance(file, (str, bytes, os.PathLike)):
+            opened.append(os.fsdecode(os.fspath(file)))
         return real_open(file, *args, **kwargs)
 
     monkeypatch.setattr("builtins.open", guard)
+    monkeypatch.setattr("io.open", guard)
 
     from container_meta import _epub_cipher_targets, _epub_part_key
 
@@ -295,6 +297,7 @@ def test_traversal_part_names_are_not_opened_on_the_host(tmp_path, monkeypatch):
     before = {path.name for path in tmp_path.iterdir()}
     inspect_epub(data)
     clean_epub(data)
+    assert opened == []
+    monkeypatch.undo()
     assert outside.read_text() == "kept"
     assert {path.name for path in tmp_path.iterdir()} == before
-    assert opened == []

@@ -63,6 +63,7 @@ from image_meta import (
     detect_format as detect_image_format,
 )
 
+
 class ZipBudgetExceeded(Exception):
     """A zip's declared decompressed size exceeds the processing cap.
 

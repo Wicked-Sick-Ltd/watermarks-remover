@@ -438,10 +438,19 @@ def _skip_data_uri_candidate(text: str, start: int) -> int:
     return j if j > start + 1 else start + 1
 
 
+_CONFIDENCE_RANK = {
+    "likely_false_positive": 0,
+    "informational": 1,
+    "probable": 2,
+    "confirmed": 3,
+}
+
+
 def _inspect_embedded_data_uris(text: str) -> tuple[bool, bool, list[str]]:
     has_c2pa = False
     has_ai = False
     findings = findings_list()
+    sample_ranks: list[int] = []
     uri_total = 0
 
     for _start, _end, mime, params, payload in _iter_data_uris(text):
@@ -483,11 +492,22 @@ def _inspect_embedded_data_uris(text: str) -> tuple[bool, bool, list[str]]:
         if sub_ai or sub_c2pa:
             has_ai = True
         for f in sub_findings:
+            entry = f"embedded data:image/{mime_l}: {f}"
+            rank = _CONFIDENCE_RANK.get(classify_finding_confidence(entry), 1)
             uri_total += 1
-            if uri_total <= _MAX_FINDINGS_PER_KIND:
-                findings.append(f"embedded data:image/{mime_l}: {f}")
+            if len(sample_ranks) < _MAX_FINDINGS_PER_KIND:
+                findings.append(entry)
+                sample_ranks.append(rank)
+            else:
+                min_rank = min(sample_ranks)
+                if rank > min_rank:
+                    # Replace the last lowest-confidence sample so a late probable/confirmed
+                    # finding is never hidden behind earlier informational entries.
+                    idx = len(sample_ranks) - 1 - sample_ranks[::-1].index(min_rank)
+                    findings[idx] = entry
+                    sample_ranks[idx] = rank
 
-    extra_uris = uri_total - _MAX_FINDINGS_PER_KIND
+    extra_uris = uri_total - len(sample_ranks)
     if extra_uris > 0:
         findings.append(
             f"embedded data: {extra_uris} more embedded image findings not listed ({uri_total} total)"

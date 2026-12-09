@@ -63,10 +63,6 @@ from image_meta import (
     detect_format as detect_image_format,
 )
 
-# Search ASCII syntax without changing offsets into the original Unicode text.
-# str.lower() expands U+0130 into two code points, shifting later matches.
-_ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
-
 
 class ZipBudgetExceeded(Exception):
     """A zip's declared decompressed size exceeds the processing cap.
@@ -381,6 +377,9 @@ _DATA_URI_BREAK = frozenset("\"'<>()")
 _DATA_URI_PARAM_BREAK = _DATA_URI_BREAK | frozenset(",;")
 
 
+_DATA_URI_PREFIX_RE = re.compile(r"data:image/", re.I | re.ASCII)
+
+
 def _iter_data_uris(text: str) -> Iterator[tuple[int, int, str, str, str]]:
     """Yield (start, end, mime, params, payload) for each data:image URI.
 
@@ -391,12 +390,12 @@ def _iter_data_uris(text: str) -> Iterator[tuple[int, int, str, str, str]]:
     """
     n = len(text)
     pos = 0
-    low = text.translate(_ASCII_LOWER)
     while True:
-        i = low.find("data:image/", pos)
-        if i < 0:
+        m = _DATA_URI_PREFIX_RE.search(text, pos)
+        if m is None:
             return
-        k = i + len("data:image/")
+        i = m.start()
+        k = m.end()
         mime_start = k
         while k < n and text[k] in _DATA_URI_MIME_CHARS:
             k += 1
@@ -439,10 +438,20 @@ def _skip_data_uri_candidate(text: str, start: int) -> int:
     return j if j > start + 1 else start + 1
 
 
+_CONFIDENCE_RANK = {
+    "likely_false_positive": 0,
+    "informational": 1,
+    "probable": 2,
+    "confirmed": 3,
+}
+
+
 def _inspect_embedded_data_uris(text: str) -> tuple[bool, bool, list[str]]:
     has_c2pa = False
     has_ai = False
-    findings = findings_list()
+    samples: list[str] = []
+    sample_ranks: list[int] = []
+    uri_total = 0
 
     for _start, _end, mime, params, payload in _iter_data_uris(text):
         mime_l = mime.lower()
@@ -483,7 +492,29 @@ def _inspect_embedded_data_uris(text: str) -> tuple[bool, bool, list[str]]:
         if sub_ai or sub_c2pa:
             has_ai = True
         for f in sub_findings:
-            findings.append(f"embedded data:image/{mime_l}: {f}")
+            entry = f"embedded data:image/{mime_l}: {f}"
+            rank = _CONFIDENCE_RANK.get(classify_finding_confidence(entry), 1)
+            uri_total += 1
+            if len(samples) < _MAX_FINDINGS_PER_KIND:
+                samples.append(entry)
+                sample_ranks.append(rank)
+            else:
+                min_rank = min(sample_ranks)
+                if rank > min_rank:
+                    # Replace the last lowest-confidence sample in our plain list so a
+                    # late probable/confirmed finding is kept even if the outer report
+                    # cap is smaller than _MAX_FINDINGS_PER_KIND.
+                    idx = len(sample_ranks) - 1 - sample_ranks[::-1].index(min_rank)
+                    samples[idx] = entry
+                    sample_ranks[idx] = rank
+
+    findings = findings_list()
+    findings.extend(samples)
+    extra_uris = uri_total - len(samples)
+    if extra_uris > 0:
+        findings.append(
+            f"embedded data: {extra_uris} more embedded image findings not listed ({uri_total} total)"
+        )
 
     return has_c2pa, has_ai, findings
 
@@ -1608,6 +1639,9 @@ def _find_tag_end(text: str, start: int) -> int:
     return n
 
 
+_SCRIPT_OPEN_PREFIX_RE = re.compile(r"<script", re.I | re.ASCII)
+
+
 def _iter_script_blocks(
     text: str,
 ) -> Iterator[tuple[int, int, int, int]]:
@@ -1619,16 +1653,18 @@ def _iter_script_blocks(
     rescan per prefix. Yields the same 4-tuple shape as _iter_tag_blocks.
     """
     closes = [m.start() for m in _JSONLD_CLOSE_RE.finditer(text)]
+    if not closes:
+        return
     ci = 0
     last_end = 0
     pos = 0
     n = len(text)
-    low = text.translate(_ASCII_LOWER)
     while True:
-        i = low.find("<script", pos)
-        if i < 0:
+        m = _SCRIPT_OPEN_PREFIX_RE.search(text, pos)
+        if m is None:
             return
-        after = i + 7
+        i = m.start()
+        after = m.end()
         if after >= n or text[after] not in ">" + _HTML_SPACE + "/":
             pos = i + 1
             continue
@@ -1711,6 +1747,7 @@ def inspect_html(text: str) -> tuple[bool, bool, list[str], dict]:
             ai_metas.add(tag[:120])
     cms_metas.close()
     ai_metas.close()
+    jsonld_total = 0
     for os_, oe, _cs, ce in _iter_script_blocks(text):
         if not _script_tag_is_jsonld(text[os_:oe]):
             continue
@@ -1719,9 +1756,16 @@ def inspect_html(text: str) -> tuple[bool, bool, list[str], dict]:
             r"DigitalSourceType|trainedAlgorithmicMedia|SoftwareAgent", blob, re.I
         ):
             has_ai = True
-            findings.append("json-ld provenance-like block")
+            jsonld_total += 1
+            if jsonld_total <= _MAX_FINDINGS_PER_KIND:
+                findings.append("json-ld provenance-like block")
             if re.search(r"c2pa|contentcredential", blob, re.I):
                 has_c2pa = True
+    extra_jsonld = jsonld_total - _MAX_FINDINGS_PER_KIND
+    if extra_jsonld > 0:
+        findings.append(
+            f"json-ld: {extra_jsonld} more provenance-like blocks not listed ({jsonld_total} total)"
+        )
     comments = _FindingSampler(findings, "comment", "provenance comments")
     for block in _provenance_comments(text):
         has_ai = True

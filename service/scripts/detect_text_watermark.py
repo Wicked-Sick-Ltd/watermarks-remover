@@ -148,7 +148,7 @@ def _load_algorithm(
     # processor is built with them, instead of the config file's defaults.
     tmp: str | None = None
     if watermark_keys is not None:
-        data = json.loads(config.read_text("utf-8"))
+        data = json.loads(config.read_text("utf-8"))  # nosemgrep: python.lang.file.tainted-path-traversal-stdlib.tainted-path-traversal-stdlib -- config is pre-resolved by _resolve_config (basename + is_relative_to confinement) or _resolve_cli_config (operator-named CLI path)
         data["keys"] = [int(k) for k in watermark_keys]
         fd, tmp = tempfile.mkstemp(suffix=".json", prefix="watermarks-keys-", text=True)
         try:

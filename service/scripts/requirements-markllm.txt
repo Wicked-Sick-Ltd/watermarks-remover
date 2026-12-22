@@ -17,10 +17,10 @@
 # against the already-installed torch.
 torch==2.15.0.*
 transformers==5.25.0
-# transformers 5.15.0 caps tokenizers at <=0.23.0; there is no 0.23.0
-# release (0.22.2 -> 0.23.1), so the highest compatible pin is 0.22.2.
-tokenizers==0.22.2
-datasets==5.0.1
+# transformers 5.25.0 requires tokenizers>=0.23.1,<0.24.0; 0.23.3 is the only
+# release in that range compatible with huggingface-hub>=2.4.0,<3.0.
+tokenizers==0.23.3
+datasets==5.1.0
 accelerate==1.15.0
 SentencePiece==0.2.2
 nltk==3.10.4
@@ -31,5 +31,5 @@ Cython==3.3.0
 numpy==2.5.3
 scipy==1.18.1
 scikit-learn==1.9.0
-huggingface_hub==1.27.0
+huggingface_hub==2.4.0
 Pillow==13.0.0

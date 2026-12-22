@@ -16,10 +16,14 @@
 # GPU when nvidia-smi is present), then this file's remaining pins resolve
 # against the already-installed torch.
 torch==2.15.0.*
-transformers==5.25.0
-# transformers 5.15.0 caps tokenizers at <=0.23.0; there is no 0.23.0
-# release (0.22.2 -> 0.23.1), so the highest compatible pin is 0.22.2.
-tokenizers==0.22.2
+# Same ceiling as requirements-ctrlregen.txt: 5.25.0 needs
+# huggingface-hub>=2.4.0,<3.0, which datasets 5.0.1 and
+# sentence-transformers 6.1.0 reject (huggingface-hub<2.0).
+transformers==5.24.1
+# transformers 5.24.1 requires tokenizers>=0.23.1,<0.24. 0.23.3 is the newest
+# release in that range. 0.22.2 satisfied transformers 5.15.0
+# (tokenizers<=0.23.0) and is outside this range.
+tokenizers==0.23.3
 datasets==5.0.1
 accelerate==1.15.0
 SentencePiece==0.2.2
@@ -31,5 +35,7 @@ Cython==3.3.0
 numpy==2.5.3
 scipy==1.18.1
 scikit-learn==1.9.0
-huggingface_hub==1.27.0
+# Newest 1.x that satisfies transformers 5.24.1 (>=1.31.0) and datasets
+# 5.0.1 / sentence-transformers 6.1.0 (<2.0). Same pin as ctrlregen.
+huggingface_hub==1.33.0
 Pillow==13.0.0

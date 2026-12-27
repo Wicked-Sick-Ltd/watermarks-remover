@@ -64,7 +64,6 @@ from clean_audio import audio_purify, is_audio_format, is_audio_name, media_has_
 from clean_video import video_purify
 from common import (
     MAX_INPUT_BYTES,
-    confined_path,
     eprint,
     looks_binary,
     subprocess_creationflags,
@@ -894,15 +893,35 @@ def _safe_name(name: str) -> str:
     return base
 
 
-def _tmp_path(tmpdir: Path, *parts: str) -> Path:
-    """Join *parts* under *tmpdir* and refuse anything that escapes it.
+# Lexical root used only to judge a client filename. It is never created or
+# opened; resolve() normalises ``..`` against it the same way a real temp dir would.
+_NAME_ANCHOR = Path("/watermarks-remover-request-root")
 
-    ``confined_path`` resolves the result and rejects absolute parts, ``..``,
-    NUL bytes and symlinks that land outside the request temp dir. Callers
-    pass a fixed stem plus an allowlisted extension, so no client byte is a
-    path component.
+
+def _confine_to_dir(root: Path, *parts: str) -> Path:
+    """Resolve *parts* under *root* and return that path.
+
+    Request-supplied filenames are untrusted. The joined path is resolved and
+    must stay inside *root* (``Path.resolve`` + ``is_relative_to``). Absolute
+    parts, NUL bytes, ``..`` and symlinks that land outside raise ValueError,
+    which the HTTP handler returns as 400.
     """
-    return confined_path(tmpdir, *parts)
+    base = Path(root).resolve()
+    normalized: list[str] = []
+    for part in parts:
+        text = str(part).replace("\\", "/")
+        if "\x00" in text or text.startswith("/") or Path(text).is_absolute():
+            raise ValueError("path escapes request temp dir")
+        normalized.append(text)
+    candidate = base.joinpath(*normalized).resolve()
+    if not candidate.is_relative_to(base):
+        raise ValueError("path escapes request temp dir")
+    return candidate
+
+
+def _tmp_path(tmpdir: Path, *parts: str) -> Path:
+    """Join *parts* under *tmpdir* and refuse anything that escapes it."""
+    return _confine_to_dir(tmpdir, *parts)
 
 
 def _temp_name(name: str) -> str:
@@ -928,7 +947,13 @@ def _decode_input(body: dict[str, Any]) -> tuple[bytes, str]:
         data = base64.b64decode(raw, validate=True)
     except (binascii.Error, ValueError):
         raise ValueError("'file' is not valid base64") from None
-    return data, _safe_name(name or "")
+    raw_name = name or ""
+    # Judge the client filename before it is reduced to a basename. A name
+    # such as ``../../escape.txt`` resolves outside the anchor and is a 400,
+    # even though the bytes we later write use an allowlisted temp name.
+    if raw_name:
+        _confine_to_dir(_NAME_ANCHOR, raw_name)
+    return data, _safe_name(raw_name)
 
 
 def _parse_clean_options(options: Any) -> dict[str, Any]:

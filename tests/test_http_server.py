@@ -516,6 +516,34 @@ def test_traversal_name_is_rejected(conn, tmp_path):
     assert not (tmp_path / "escape.txt").exists()
 
 
+@pytest.mark.parametrize(
+    "name",
+    [
+        "C:\\outside\\file.txt",
+        "c:/outside/file.txt",
+        "../watermarks-remover-request-root/escape.txt",
+        "a/../../a/escape.txt",
+        "a/../" * 5000 + "../escape.txt",
+    ],
+)
+def test_escaping_names_are_rejected_on_every_host(conn, name):
+    status, body = _post(conn, "/inspect", {"file": _b64(b"hello"), "name": name})
+    assert status == 400
+    assert "'name' path escapes" in body["error"]
+
+
+def test_lone_surrogate_names_do_not_break_the_batch(conn):
+    files = [
+        {"file": _b64(b"hello"), "name": "notes.txt"},
+        {"file": _b64(b"hello"), "name": "\ud800/../../file.txt"},
+        {"file": _b64(b"hello"), "name": "\ud800.txt"},
+        {"file": "not base64", "name": "\ud800.txt"},
+    ]
+    status, body = _post(conn, "/clean/batch", {"files": files})
+    assert status == 200
+    assert [r["ok"] for r in body["results"]] == [True, False, True, False]
+
+
 def test_nested_filename_without_traversal_still_cleans(conn):
     data = "Hello\u200bWorld!".encode("utf-8")
     status, body = _post(conn, "/clean", {"file": _b64(data), "name": "uploads/notes.txt"})

@@ -489,14 +489,84 @@ def test_allowlisted_suffix_returns_allowlist_members_only():
     assert allowlisted_suffix("") == ""
 
 
-def test_traversal_name_does_not_escape(conn, tmp_path):
+def test_traversal_name_is_rejected(conn, tmp_path):
+    """A ../ filename resolves outside the request dir and is a 400."""
     data = "Hello\u200bWorld!".encode("utf-8")
-    status, body = _post(conn, "/clean", {"file": _b64(data), "name": "../../escape.txt"})
+    outside = tmp_path.parent / "escape.txt"
+    for path in ("/clean", "/inspect", "/detect"):
+        status, body = _post(conn, path, {"file": _b64(data), "name": "../../escape.txt"})
+        assert status == 400, path
+        assert body["ok"] is False
+        assert "path escapes" in body["error"]
+    status, body = _post(
+        conn,
+        "/clean/batch",
+        {
+            "files": [
+                {"file": _b64(data), "name": "notes.txt"},
+                {"file": _b64(data), "name": "../escape.txt"},
+            ]
+        },
+    )
+    assert status == 200
+    assert body["results"][0]["ok"] is True
+    assert body["results"][1]["ok"] is False
+    assert "path escapes" in body["results"][1]["error"]
+    assert not outside.exists()
+    assert not (tmp_path / "escape.txt").exists()
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "C:\\outside\\file.txt",
+        "c:/outside/file.txt",
+        "../watermarks-remover-request-root/escape.txt",
+        "a/../../a/escape.txt",
+        "a/../" * 5000 + "../escape.txt",
+    ],
+)
+def test_escaping_names_are_rejected_on_every_host(conn, name):
+    status, body = _post(conn, "/inspect", {"file": _b64(b"hello"), "name": name})
+    assert status == 400
+    assert "'name' path escapes" in body["error"]
+
+
+def test_lone_surrogate_names_do_not_break_the_batch(conn):
+    files = [
+        {"file": _b64(b"hello"), "name": "notes.txt"},
+        {"file": _b64(b"hello"), "name": "\ud800/../../file.txt"},
+        {"file": _b64(b"hello"), "name": "\ud800.txt"},
+        {"file": "not base64", "name": "\ud800.txt"},
+    ]
+    status, body = _post(conn, "/clean/batch", {"files": files})
+    assert status == 200
+    assert [r["ok"] for r in body["results"]] == [True, False, True, False]
+
+
+def test_nested_filename_without_traversal_still_cleans(conn):
+    data = "Hello\u200bWorld!".encode("utf-8")
+    status, body = _post(conn, "/clean", {"file": _b64(data), "name": "uploads/notes.txt"})
     assert status == 200
     assert body["kind"] == "text"
-    cleaned = base64.b64decode(body["cleaned"]).decode("utf-8")
-    assert cleaned == "HelloWorld!"
-    assert not (tmp_path / "escape.txt").exists()
+    assert base64.b64decode(body["cleaned"]).decode("utf-8") == "HelloWorld!"
+
+
+def test_tmp_path_rejects_parent_traversal(tmp_path):
+    with pytest.raises(ValueError, match="path escapes"):
+        server._tmp_path(tmp_path, "..", "escape.txt")
+    with pytest.raises(ValueError, match="path escapes"):
+        server._tmp_path(tmp_path, "nested", "..", "..", "escape.txt")
+    with pytest.raises(ValueError, match="path escapes"):
+        server._tmp_path(tmp_path, "/etc/passwd")
+    with pytest.raises(ValueError, match="path escapes"):
+        server._tmp_path(tmp_path, "..\\..\\escape.txt")
+    with pytest.raises(ValueError, match="path escapes"):
+        server._tmp_path(tmp_path, "out.txt\x00/../../escape.txt")
+    inside = server._tmp_path(tmp_path, "nested", "out.txt")
+    assert inside.is_relative_to(tmp_path.resolve())
+    assert inside == (tmp_path / "nested" / "out.txt").resolve()
+    assert not (tmp_path.parent / "escape.txt").exists()
 
 
 def test_oversized_body_413(conn, monkeypatch):

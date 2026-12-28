@@ -44,6 +44,7 @@ import base64
 import binascii
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -64,7 +65,6 @@ from clean_audio import audio_purify, is_audio_format, is_audio_name, media_has_
 from clean_video import video_purify
 from common import (
     MAX_INPUT_BYTES,
-    confined_path,
     eprint,
     looks_binary,
     subprocess_creationflags,
@@ -894,15 +894,54 @@ def _safe_name(name: str) -> str:
     return base
 
 
-def _tmp_path(tmpdir: Path, *parts: str) -> Path:
-    """Join *parts* under *tmpdir* and refuse anything that escapes it.
+def _reject_escaping_name(name: str) -> None:
+    """Raise ValueError when a client filename steps above its starting directory.
 
-    ``confined_path`` resolves the result and rejects absolute parts, ``..``,
-    NUL bytes and symlinks that land outside the request temp dir. Callers
-    pass a fixed stem plus an allowlisted extension, so no client byte is a
-    path component.
+    Purely lexical, so the verdict is the same on every host OS and a long name
+    costs no filesystem lookups. Windows drive prefixes count as absolute.
     """
-    return confined_path(tmpdir, *parts)
+    text = name.replace("\\", "/")
+    if "\x00" in text or text.startswith("/") or re.match(r"[A-Za-z]:", text):
+        raise ValueError("'name' path escapes request temp dir")
+    depth = 0
+    for part in text.split("/"):
+        if part == "..":
+            depth -= 1
+            if depth < 0:
+                raise ValueError("'name' path escapes request temp dir")
+        elif part not in ("", "."):
+            depth += 1
+
+
+def _encodable(name: str) -> str:
+    """Replace lone surrogates, which JSON input allows but a UTF-8 response cannot carry."""
+    return name.encode("utf-8", "replace").decode("utf-8")
+
+
+def _confine_to_dir(root: Path, *parts: str) -> Path:
+    """Resolve *parts* under *root* and return that path.
+
+    Request-supplied filenames are untrusted. The joined path is resolved and
+    must stay inside *root* (``Path.resolve`` + ``is_relative_to``). Absolute
+    parts, NUL bytes, ``..`` and symlinks that land outside raise ValueError,
+    which the HTTP handler returns as 400.
+    """
+    base = Path(root).resolve()
+    normalized: list[str] = []
+    for part in parts:
+        text = str(part).replace("\\", "/")
+        if "\x00" in text or text.startswith("/") or Path(text).is_absolute():
+            raise ValueError("path escapes request temp dir")
+        normalized.append(text)
+    candidate = base.joinpath(*normalized).resolve()
+    if not candidate.is_relative_to(base):
+        raise ValueError("path escapes request temp dir")
+    return candidate
+
+
+def _tmp_path(tmpdir: Path, *parts: str) -> Path:
+    """Join *parts* under *tmpdir* and refuse anything that escapes it."""
+    return _confine_to_dir(tmpdir, *parts)
 
 
 def _temp_name(name: str) -> str:
@@ -928,7 +967,12 @@ def _decode_input(body: dict[str, Any]) -> tuple[bytes, str]:
         data = base64.b64decode(raw, validate=True)
     except (binascii.Error, ValueError):
         raise ValueError("'file' is not valid base64") from None
-    return data, _safe_name(name or "")
+    raw_name = _encodable(name or "")
+    # Judge the client filename before it is reduced to a basename. A name
+    # such as ``../../escape.txt`` is a 400, even though the bytes we later
+    # write use an allowlisted temp name.
+    _reject_escaping_name(raw_name)
+    return data, _safe_name(raw_name)
 
 
 def _parse_clean_options(options: Any) -> dict[str, Any]:
@@ -1089,7 +1133,7 @@ def _batch_items(
             data, name = _decode_input(entry)
         except ValueError as e:
             fallback_name = entry.get("name") if isinstance(entry.get("name"), str) else ""
-            items.append((fallback_name, b"", {}, str(e)))
+            items.append((_encodable(fallback_name), b"", {}, str(e)))
             continue
         try:
             options = _parse_clean_options(entry.get("options"))

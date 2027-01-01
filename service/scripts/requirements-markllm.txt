@@ -4,7 +4,8 @@
 # openai==0.28). This file installs only what AutoWatermark.load() needs for
 # the KGW and SynthID schemes (plus the synthid detector's C4Dataset import).
 #
-# Vendored fork hardening: exact pins (no drift). Re-evaluate versions before
+# Vendored fork hardening: exact pins (no drift), except transformers, which
+# is a floor of 5.25.0 (CVE-2026-145808). Re-evaluate versions before
 # bumping and keep the pinned upstream checkout in setup_markllm.sh /
 # Dockerfile.markllm in sync with the code these versions are tested against.
 #
@@ -16,11 +17,14 @@
 # GPU when nvidia-smi is present), then this file's remaining pins resolve
 # against the already-installed torch.
 torch==2.15.0.*
-transformers==5.15.0
-# transformers 5.15.0 caps tokenizers at <=0.23.0; there is no 0.23.0
-# release (0.22.2 -> 0.23.1), so the highest compatible pin is 0.22.2.
-tokenizers==0.22.2
-datasets==5.0.1
+# transformers>=5.25.0 is the patched floor for CVE-2026-145808
+# (GHSA-p9cj-vqc4-6qf6). 5.25.0 requires huggingface-hub>=2.4.0,<3.0 and
+# tokenizers>=0.23.1,<0.24. datasets 5.0.1 requires huggingface-hub<2, so
+# datasets is 5.1.0. tokenizers==0.23.3 is the newest 0.23 release;
+# 0.22.2 satisfied transformers 5.15.0 and is outside this range.
+transformers>=5.25.0
+tokenizers==0.23.3
+datasets==5.1.0
 accelerate==1.15.0
 SentencePiece==0.2.2
 nltk==3.10.4
@@ -31,5 +35,7 @@ Cython==3.3.0
 numpy==2.5.3
 scipy==1.18.1
 scikit-learn==1.9.0
-huggingface_hub==1.27.0
+# Floor of transformers>=5.25.0 (huggingface-hub>=2.4.0,<3) that datasets
+# 5.1.0 also accepts (huggingface-hub<3).
+huggingface_hub==2.4.0
 Pillow==13.0.0

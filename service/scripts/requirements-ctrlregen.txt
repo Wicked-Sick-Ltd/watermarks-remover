@@ -9,24 +9,22 @@
 # (yepengliu/CtrlRegen) was built against. Validate against the pinned
 # noai-watermark commit before bumping.
 #
-# Security expectation: several of these research pins (transformers 4.37.2,
-# diffusers 0.27.2) carry published advisories. They are
-# deliberately NOT updated to current versions because the upstream code
-# does not run on them. This file is therefore only ever installed inside
-# the dedicated venv created by setup_ctrlregen.sh (service profile
-# "ctrlregen"), never into the main service image, and the backend is not
-# exposed to untrusted input on the network path. Keep it that way: do not
-# merge these pins into the core requirements or the Docker images, and
-# run a scoped pip-audit against this file if you need a report.
-diffusers==0.38.0
-transformers==5.10.1
+# Security expectation: this file is only ever installed inside the dedicated
+# venv created by setup_ctrlregen.sh (service profile "ctrlregen"), never into
+# the main service image, and the backend is not exposed to untrusted input
+# on the network path. Keep it that way: do not merge these pins into the
+# core requirements or the Docker images.
+#
+# transformers>=5.25.0 is the patched floor for CVE-2026-145808
+# (GHSA-p9cj-vqc4-6qf6). 5.25.0 requires huggingface-hub>=2.4.0,<3.0.
+# diffusers<=0.41.0 still requires huggingface-hub<2, so diffusers is 0.42.1
+# (newest 0.42 release that allows hub <3). 2.4.0 is the floor of that overlap.
+diffusers==0.42.1
+transformers>=5.25.0
 accelerate==1.15.0
 controlnet-aux==0.0.10
 color-matcher==0.6.0
 safetensors==0.8.0
-# transformers 5.10.1 requires huggingface_hub>=1.5.0,<2.0 (diffusers 0.38.0
-# requires >=0.34.0,<2.0). 1.5.0 is the latest patch on that floor. The old
-# <=0.25.0 ceiling applied only to diffusers 0.27.2's cached_download import.
-huggingface_hub==1.5.0
+huggingface_hub==2.4.0
 Pillow==13.0.0
 piexif==1.1.3

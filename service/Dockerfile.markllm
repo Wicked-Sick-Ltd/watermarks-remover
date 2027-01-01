@@ -9,7 +9,7 @@
 # Vendored fork hardening:
 #   - base image pinned by digest (no moving tag drift)
 #   - upstream checkout pinned to a commit SHA (no moving branch)
-#   - deps pinned exactly in requirements-markllm.txt
+#   - deps pinned in requirements-markllm.txt (transformers floor is 5.25.0)
 #   - pip itself pinned (no unpinned bootstrap step)
 #   - runs as an unprivileged user (a parser bug in a crafted file can no
 #     longer write files as root inside the container)

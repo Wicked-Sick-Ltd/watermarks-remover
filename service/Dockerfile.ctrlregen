@@ -10,7 +10,7 @@
 # Vendored fork hardening:
 #   - base image pinned by digest (no moving tag drift)
 #   - upstream checkout pinned to a commit SHA (no moving branch)
-#   - deps pinned exactly in requirements-ctrlregen.txt
+#   - deps pinned in requirements-ctrlregen.txt (transformers floor is 5.25.0)
 #   - pip itself pinned (no unpinned bootstrap step)
 #   - runs as an unprivileged user (a crafted image can no longer write
 #     files as root inside the container)
@@ -18,10 +18,8 @@
 # Pinned upstream commit (2026-08-13). Keep in sync with setup_ctrlregen.sh.
 ARG NOAI_WATERMARK_REF=b642ae45d20eded52c96d570985eb4e3e427aac8
 
-# python:3.11-slim (multi-arch manifest digest). The pinned ML deps below are
-# research-era pins (diffusers 0.27.2 / transformers 4.37.2 -> tokenizers<0.19)
-# that ship no Python 3.14 wheels; 3.11 is the newest base with prebuilt wheels
-# for all of them.
+# python:3.11-slim (multi-arch manifest digest). transformers>=5.25.0 requires
+# Python >=3.11, which this base satisfies.
 FROM python:3.11-slim@sha256:a630a63cdb314e2d138a2fca3e375e319e8568346ffafac5b980f888630ac4f1
 
 ARG NOAI_WATERMARK_REF

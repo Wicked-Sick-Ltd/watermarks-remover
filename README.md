@@ -620,10 +620,10 @@ maintained reimplementation of the ICLR 2025
 
 The backend is **not bundled** and ships no LICENSE file, so it is treated as
 all-rights-reserved: it is cloned at a pinned commit and loaded at runtime.
-Its research-era dependency pins (`requirements-ctrlregen.txt` — e.g.
-`transformers==4.37.2`, `diffusers==0.27.2`) carry published advisories and
-are intentionally not current, so they are only ever installed inside the
-dedicated venv this script creates and never into the main service image;
+Its dependency pins (`requirements-ctrlregen.txt`) are only ever installed
+inside the dedicated venv this script creates and never into the main service
+image. `transformers` is held at `>=5.25.0` (CVE-2026-145808); companion pins
+are the oldest releases that still resolve against that floor.
 `setup_ctrlregen.sh` also re-verifies the pinned commit on existing
 checkouts, not just fresh clones.
 
